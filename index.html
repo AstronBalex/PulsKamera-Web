@@ -6,74 +6,29 @@
 <title>PulsKamera</title>
 <style>
 *{box-sizing:border-box}
-body{
- font-family:Arial,sans-serif;
- background:#101827;
- color:white;
- margin:0;
- padding:15px
-}
-main{max-width:750px;margin:auto}
+body{margin:0;padding:14px;background:#101827;color:#fff;font-family:Arial,sans-serif}
+main{max-width:760px;margin:auto}
 h1{text-align:center;color:#ff5252}
-h2{font-size:17px;margin-top:20px}
-.card{
- background:#1d293b;
- border-radius:14px;
- padding:18px;
- margin:12px 0
-}
+.card{background:#1d293b;border-radius:14px;padding:16px;margin:12px 0}
 .center{text-align:center}
-.bpm{
- font-size:65px;
- font-weight:bold;
- color:#ff5252
-}
-button{
- background:#e53935;
- color:white;
- border:0;
- padding:14px;
- border-radius:10px;
- font-size:16px;
- margin:5px;
- cursor:pointer
-}
+.bpm{font-size:64px;font-weight:bold;color:#ff5252}
+button{background:#e53935;color:white;border:0;padding:14px;border-radius:10px;font-size:16px;margin:5px}
 button:disabled{opacity:.4}
 .secondary{background:#34699a}
-canvas{
- width:100%;
- height:180px;
- background:white;
- border-radius:8px;
- display:block
-}
-video{
- width:90px;
- height:65px;
- object-fit:cover;
- border-radius:8px
-}
-.grid{
- display:grid;
- grid-template-columns:1fr 1fr;
- gap:14px
-}
-.grid strong{
- display:block;
- margin-top:5px;
- overflow-wrap:anywhere
-}
-small{color:#bbc7d8}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid strong{display:block;margin-top:5px;overflow-wrap:anywhere}
+canvas{display:block;width:100%;height:190px;background:white;border-radius:8px}
+video{width:90px;height:65px;object-fit:cover;border-radius:8px}
 #status{color:#80cbc4}
+small{color:#bbc7d8}
 .report{display:none}
 @media print{
  body{background:white;color:black}
  .controls,.live,video{display:none!important}
  .card{background:white;border:1px solid #ccc}
  .report{display:block}
+ h1,.bpm{color:#b71c1c}
  canvas{border:1px solid #ccc}
- h1{color:#b71c1c}
- .bpm{color:#b71c1c}
 }
 </style>
 </head>
@@ -81,27 +36,19 @@ small{color:#bbc7d8}
 <main>
 
 <h1>❤️ PulsKamera</h1>
-<p class="center">
-Herzfrequenzmessung mit der Handykamera
-</p>
+<p class="center">Herzfrequenzmessung mit der Handykamera</p>
 
 <div class="card center">
  <div class="bpm" id="bpm">--</div>
  <strong>BPM</strong>
- <p id="status">Bereit zur Messung</p>
+ <p id="status">Bereit</p>
  <video id="video" autoplay playsinline muted></video>
 </div>
 
 <div class="controls center">
- <button id="startBtn" onclick="startMeasurement()">
-  Messung starten
- </button>
- <button id="stopBtn" onclick="stopMeasurement()" disabled>
-  Beenden
- </button>
- <button class="secondary" onclick="savePDF()">
-  Als PDF speichern
- </button>
+ <button id="startBtn">Messung starten</button>
+ <button id="stopBtn" disabled>Beenden</button>
+ <button id="pdfBtn" class="secondary">Als PDF speichern</button>
 </div>
 
 <div class="card">
@@ -116,12 +63,12 @@ Herzfrequenzmessung mit der Handykamera
 </div>
 
 <div class="card live">
- <h2>Optisches Pulssignal (letzte 10 Sekunden)</h2>
+ <h3>Optisches Pulssignal</h3>
  <canvas id="signal"></canvas>
 </div>
 
 <div class="card">
- <h2>Herzfrequenz im Zeitverlauf</h2>
+ <h3>Herzfrequenz im Zeitverlauf</h3>
  <canvas id="history"></canvas>
 </div>
 
@@ -131,19 +78,18 @@ Herzfrequenzmessung mit der Handykamera
  <p>PDF erstellt: <span id="created"></span></p>
 </div>
 
-<p class="center">
- <small>
- Finger ruhig auf Kamera und Blitz legen.
- Die Messung ist nicht für medizinische Diagnosen geeignet.
- </small>
-</p>
+<p class="center"><small>
+Finger ruhig auf Kamera und Blitz legen.
+Die Messung ist nicht für medizinische Diagnosen geeignet.
+</small></p>
 
 </main>
 
 <script>
 "use strict";
 
-const el=id=>document.getElementById(id);
+const $=id=>document.getElementById(id);
+const video=$("video");
 
 let stream=null;
 let running=false;
@@ -151,6 +97,7 @@ let started=null;
 let ended=null;
 let startClock=0;
 let elapsed=0;
+let runId=0;
 
 let raw=[];
 let wave=[];
@@ -158,58 +105,79 @@ let history=[];
 let smooth=0;
 let bpm=null;
 let quality=0;
-let lastCalculation=0;
+let lastCalc=0;
 let lastRecord=0;
-let generation=0;
+let estimates=[];
 
-const video=el("video");
+let cameraTimer=null;
+let clockTimer=null;
+let chartTimer=null;
+
 const off=document.createElement("canvas");
-off.width=32;
-off.height=24;
+off.width=24;
+off.height=18;
 const ctx=off.getContext("2d",{willReadFrequently:true});
 
-function formatDate(d){
+function dateText(d){
  return d?d.toLocaleString("de-DE"):"--";
 }
 
-function formatDuration(ms){
- const sec=Math.floor(ms/1000);
- const h=Math.floor(sec/3600);
- const m=Math.floor((sec%3600)/60);
- const s=sec%60;
- return (h?String(h).padStart(2,"0")+":":"")
-  +String(m).padStart(2,"0")+":"
-  +String(s).padStart(2,"0");
+function durationText(ms){
+ const seconds=Math.max(0,Math.floor(ms/1000));
+ const h=Math.floor(seconds/3600);
+ const m=Math.floor(seconds%3600/60);
+ const s=seconds%60;
+ const p=n=>String(n).padStart(2,"0");
+ return h?p(h)+":"+p(m)+":"+p(s):p(m)+":"+p(s);
 }
 
-function resetData(){
+function reset(){
  raw=[];
  wave=[];
  history=[];
+ estimates=[];
  smooth=0;
  bpm=null;
  quality=0;
- lastCalculation=0;
+ lastCalc=0;
  lastRecord=0;
  elapsed=0;
  started=null;
  ended=null;
- el("bpm").textContent="--";
- el("startTime").textContent="--";
- el("endTime").textContent="--";
- el("duration").textContent="00:00";
- el("average").textContent="--";
- el("minimum").textContent="--";
- el("maximum").textContent="--";
+
+ $("bpm").textContent="--";
+ $("startTime").textContent="--";
+ $("endTime").textContent="--";
+ $("duration").textContent="00:00";
+ $("average").textContent="--";
+ $("minimum").textContent="--";
+ $("maximum").textContent="--";
 }
 
-async function startMeasurement(){
+function updateClock(){
+ if(!running)return;
+ elapsed=performance.now()-startClock;
+ $("duration").textContent=durationText(elapsed);
+}
+
+function updateStatistics(){
+ if(!history.length)return;
+ let sum=0,min=Infinity,max=-Infinity;
+ for(const p of history){
+  sum+=p.bpm;
+  min=Math.min(min,p.bpm);
+  max=Math.max(max,p.bpm);
+ }
+ $("average").textContent=Math.round(sum/history.length);
+ $("minimum").textContent=Math.round(min);
+ $("maximum").textContent=Math.round(max);
+}
+
+async function start(){
  if(running)return;
+ if(started&&!confirm("Bisherige Messung verwerfen?"))return;
 
- if(started&&!confirm("Bisherige Messung verwerfen?"))
-  return;
-
- resetData();
+ reset();
 
  try{
   stream=await navigator.mediaDevices.getUserMedia({
@@ -217,7 +185,7 @@ async function startMeasurement(){
     facingMode:{ideal:"environment"},
     width:{ideal:320},
     height:{ideal:240},
-    frameRate:{ideal:30}
+    frameRate:{ideal:15}
    },
    audio:false
   });
@@ -227,48 +195,51 @@ async function startMeasurement(){
 
   const track=stream.getVideoTracks()[0];
 
-  if(track.getCapabilities){
-   try{
-    const caps=track.getCapabilities();
-    if(caps.torch){
-     await track.applyConstraints({
-      advanced:[{torch:true}]
-     });
-    }
-   }catch(e){
-    console.log("Blitz nicht verfügbar");
+  try{
+   const caps=track.getCapabilities?.();
+   if(caps?.torch){
+    await track.applyConstraints({
+     advanced:[{torch:true}]
+    });
    }
+  }catch(e){
+   console.log("Blitz nicht verfügbar");
   }
 
   started=new Date();
   startClock=performance.now();
   running=true;
-  generation++;
+  runId++;
 
-  el("startTime").textContent=formatDate(started);
-  el("startBtn").disabled=true;
-  el("stopBtn").disabled=false;
-  el("status").textContent="Messung läuft";
+  $("startTime").textContent=dateText(started);
+  $("startBtn").disabled=true;
+  $("stopBtn").disabled=false;
+  $("status").textContent="Messung läuft";
 
-  measure(generation);
+  clockTimer=setInterval(updateClock,250);
+  cameraTimer=setInterval(sampleCamera,100);
+  chartTimer=setInterval(updateCharts,500);
 
- }catch(error){
-  el("status").textContent=
-   "Kamerafehler: "+error.message;
-  if(stream){
-   stream.getTracks().forEach(t=>t.stop());
-   stream=null;
-  }
+  updateClock();
+
+ }catch(e){
+  $("status").textContent="Kamerafehler: "+e.message;
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=null;
  }
 }
 
-function stopMeasurement(){
+function stop(){
  if(!running)return;
 
  elapsed=performance.now()-startClock;
  ended=new Date();
  running=false;
- generation++;
+ runId++;
+
+ clearInterval(cameraTimer);
+ clearInterval(clockTimer);
+ clearInterval(chartTimer);
 
  if(stream){
   stream.getTracks().forEach(t=>t.stop());
@@ -277,235 +248,208 @@ function stopMeasurement(){
 
  video.srcObject=null;
 
- el("endTime").textContent=formatDate(ended);
- el("startBtn").disabled=false;
- el("stopBtn").disabled=true;
- el("status").textContent="Messung beendet";
+ $("duration").textContent=durationText(elapsed);
+ $("endTime").textContent=dateText(ended);
+ $("startBtn").disabled=false;
+ $("stopBtn").disabled=true;
+ $("status").textContent="Messung beendet";
 
- updateDisplay();
+ updateCharts();
 }
 
-/* Unabhängiger Timer.
-   Läuft auch dann weiter, wenn kein Puls erkannt wird. */
-setInterval(()=>{
- if(!running)return;
+function sampleCamera(){
+ if(!running||video.readyState<2)return;
 
- elapsed=performance.now()-startClock;
- el("duration").textContent=formatDuration(elapsed);
+ try{
+  ctx.drawImage(video,0,0,24,18);
 
- updateStatistics();
-},500);
+  const data=ctx.getImageData(0,0,24,18).data;
+  let r=0,g=0,b=0;
+  const n=data.length/4;
 
-function updateStatistics(){
- if(history.length===0)return;
+  for(let i=0;i<data.length;i+=4){
+   r+=data[i];
+   g+=data[i+1];
+   b+=data[i+2];
+  }
 
- let sum=0;
- let min=Infinity;
- let max=-Infinity;
+  r/=n;
+  g/=n;
+  b/=n;
 
- for(const p of history){
-  sum+=p.bpm;
-  if(p.bpm<min)min=p.bpm;
-  if(p.bpm>max)max=p.bpm;
+  const t=performance.now()-startClock;
+
+  if(!(r>70&&r>g*1.4&&r>b*1.4)){
+   raw=[];
+   wave=[];
+   estimates=[];
+   smooth=0;
+   bpm=null;
+   quality=0;
+   $("bpm").textContent="--";
+   $("status").textContent=
+    "Messung läuft: Finger nicht erkannt";
+   return;
+  }
+
+  raw.push({t,v:r});
+  while(raw.length&&raw[0].t<t-1500)raw.shift();
+
+  let sum=0;
+  for(const p of raw)sum+=p.v;
+  const mean=sum/raw.length;
+
+  smooth=.65*smooth+.35*(r-mean);
+
+  wave.push({t,v:-smooth});
+  while(wave.length&&wave[0].t<t-12000)wave.shift();
+
+  if(t-lastCalc>=1000){
+   calculateBPM(t);
+   lastCalc=t;
+  }
+
+  if(bpm!==null&&t-lastRecord>=1000){
+   history.push({t,bpm});
+   lastRecord=t;
+  }
+
+  $("bpm").textContent=
+   bpm===null?"--":Math.round(bpm);
+
+  $("status").textContent=
+   bpm===null
+   ?"Messung läuft: Signal wird ausgewertet"
+   :quality>.6
+    ?"Messung läuft: Signal gut"
+    :"Messung läuft: Signal schwach";
+
+ }catch(e){
+  console.error("Kameraauswertung:",e);
+  $("status").textContent=
+   "Signalfehler: Messung läuft weiter";
  }
-
- el("average").textContent=
-  Math.round(sum/history.length);
- el("minimum").textContent=Math.round(min);
- el("maximum").textContent=Math.round(max);
 }
 
 function calculateBPM(t){
- const a=wave.filter(p=>p.t>=t-8000);
+ try{
+  const a=wave.filter(p=>p.t>=t-8000);
 
- if(a.length<80)return;
- if(a[a.length-1].t-a[0].t<6000)return;
+  if(a.length<40)return;
+  if(a[a.length-1].t-a[0].t<6000)return;
 
- const N=240;
- const fs=30;
- const x=[];
- let j=0;
- const base=t-8000;
+  const N=80;
+  const fs=10;
+  const x=new Float32Array(N);
+  const base=t-8000;
 
- for(let i=0;i<N;i++){
-  const tt=base+i*1000/fs;
+  let j=0;
 
-  while(j<a.length-2&&a[j+1].t<tt)j++;
+  for(let i=0;i<N;i++){
+   const tt=base+i*1000/fs;
 
-  const p=a[j];
-  const q=a[Math.min(j+1,a.length-1)];
+   while(j<a.length-2&&a[j+1].t<tt)j++;
 
-  const f=Math.max(0,Math.min(1,
-   (tt-p.t)/Math.max(1,q.t-p.t)
-  ));
+   const p=a[j];
+   const q=a[Math.min(j+1,a.length-1)];
 
-  x.push(p.v+(q.v-p.v)*f);
- }
+   const f=Math.max(0,Math.min(1,
+    (tt-p.t)/Math.max(1,q.t-p.t)
+   ));
 
- const mean=x.reduce((s,v)=>s+v,0)/N;
-
- for(let i=0;i<N;i++)x[i]-=mean;
-
- let energy=0;
- for(const v of x)energy+=v*v;
-
- if(energy<0.01){
-  bpm=null;
-  return;
- }
-
- function correlation(lag){
-  let sum=0;
-  for(let i=0;i<N-lag;i++)
-   sum+=x[i]*x[i+lag];
-
-  return sum/energy*N/(N-lag);
- }
-
- let best=0;
- let bestLag=0;
-
- for(let lag=9;lag<=45;lag++){
-  const c=correlation(lag);
-  if(c>best){
-   best=c;
-   bestLag=lag;
+   x[i]=p.v+(q.v-p.v)*f;
   }
- }
 
- if(best<0.35||bestLag===0){
-  bpm=null;
-  quality=0;
-  return;
- }
+  let mean=0;
+  for(let i=0;i<N;i++)mean+=x[i];
+  mean/=N;
 
- const value=1800/bestLag;
+  let energy=0;
+  for(let i=0;i<N;i++){
+   x[i]-=mean;
+   energy+=x[i]*x[i];
+  }
 
- if(value>=40&&value<=200){
-  bpm=value;
-  quality=best;
- }
-}
+  if(energy<0.01){
+   bpm=null;
+   return;
+  }
 
-async function measure(id){
- while(running&&id===generation){
+  let best=-Infinity;
+  let bestLag=0;
 
-  try{
-   if(video.readyState>=2){
-
-    ctx.drawImage(video,0,0,32,24);
-
-    const pixels=ctx.getImageData(
-     0,0,32,24
-    ).data;
-
-    let r=0,g=0,b=0;
-    const n=pixels.length/4;
-
-    for(let i=0;i<pixels.length;i+=4){
-     r+=pixels[i];
-     g+=pixels[i+1];
-     b+=pixels[i+2];
-    }
-
-    r/=n;
-    g/=n;
-    b/=n;
-
-    const t=performance.now()-startClock;
-
-    if(r>70&&r>g*1.4&&r>b*1.4){
-
-     raw.push({t,v:r});
-
-     while(raw.length&&raw[0].t<t-1500)
-      raw.shift();
-
-     const avg=raw.reduce(
-      (sum,p)=>sum+p.v,0
-     )/raw.length;
-
-     smooth=.65*smooth+.35*(r-avg);
-
-     wave.push({t,v:-smooth});
-
-     while(wave.length&&wave[0].t<t-12000)
-      wave.shift();
-
-     if(t-lastCalculation>=500){
-      calculateBPM(t);
-      lastCalculation=t;
-     }
-
-     if(bpm!==null&&t-lastRecord>=1000){
-      history.push({t,bpm});
-      lastRecord=t;
-     }
-
-     el("status").textContent=
-      bpm===null
-      ?"Pulssignal wird ausgewertet"
-      :quality>0.6
-       ?"Messung läuft – Signal gut"
-       :"Messung läuft – Signal schwach";
-
-    }else{
-     raw=[];
-     wave=[];
-     smooth=0;
-     bpm=null;
-     quality=0;
-     el("status").textContent=
-      "Messung läuft – Finger nicht erkannt";
-    }
-
-    el("bpm").textContent=
-     bpm===null?"--":Math.round(bpm);
-
-    updateDisplay();
+  for(let lag=3;lag<=15;lag++){
+   let sum=0;
+   for(let i=0;i<N-lag;i++){
+    sum+=x[i]*x[i+lag];
    }
 
-  }catch(error){
-   console.error("Messfehler:",error);
-   el("status").textContent=
-    "Signalfehler – Messung läuft weiter";
+   const c=sum/energy*N/(N-lag);
+
+   if(c>best){
+    best=c;
+    bestLag=lag;
+   }
   }
 
-  await new Promise(resolve=>setTimeout(resolve,50));
+  if(best<0.35||bestLag===0){
+   bpm=null;
+   quality=0;
+   estimates=[];
+   return;
+  }
+
+  const value=600/bestLag;
+
+  if(value<40||value>200){
+   bpm=null;
+   return;
+  }
+
+  estimates.push(value);
+  if(estimates.length>5)estimates.shift();
+
+  const sorted=[...estimates].sort((a,b)=>a-b);
+  bpm=sorted[Math.floor(sorted.length/2)];
+  quality=best;
+
+ }catch(e){
+  console.error("Pulserkennung:",e);
+  bpm=null;
  }
 }
 
-function updateDisplay(){
- if(!running)
-  el("duration").textContent=formatDuration(elapsed);
-
- updateStatistics();
-
- drawChart("signal",wave,false);
- drawChart("history",history,true);
+function updateCharts(){
+ try{
+  updateStatistics();
+  drawChart("signal",wave,false);
+  drawChart("history",history,true);
+ }catch(e){
+  console.error("Diagramm:",e);
+ }
 }
 
 function drawChart(id,data,isHistory){
- const canvas=el(id);
+ const canvas=$(id);
  const width=Math.max(1,canvas.clientWidth);
  const height=Math.max(1,canvas.clientHeight);
- const dpr=window.devicePixelRatio||1;
+ const dpr=Math.min(window.devicePixelRatio||1,2);
 
- const targetW=Math.round(width*dpr);
- const targetH=Math.round(height*dpr);
+ const w=Math.round(width*dpr);
+ const h=Math.round(height*dpr);
 
- if(canvas.width!==targetW||canvas.height!==targetH){
-  canvas.width=targetW;
-  canvas.height=targetH;
+ if(canvas.width!==w||canvas.height!==h){
+  canvas.width=w;
+  canvas.height=h;
  }
 
  const c=canvas.getContext("2d");
  c.setTransform(dpr,0,0,dpr,0,0);
 
- c.fillStyle="#ffffff";
+ c.fillStyle="white";
  c.fillRect(0,0,width,height);
 
- c.strokeStyle="#e1e1e1";
+ c.strokeStyle="#e0e0e0";
  c.lineWidth=1;
 
  for(let i=1;i<5;i++){
@@ -515,45 +459,39 @@ function drawChart(id,data,isHistory){
   c.stroke();
  }
 
- if(data.length===0)return;
+ if(data.length<2)return;
 
- const values=data.map(p=>
-  isHistory?p.bpm:p.v
- );
+ let min=Infinity,max=-Infinity;
+ for(const p of data){
+  const v=isHistory?p.bpm:p.v;
+  min=Math.min(min,v);
+  max=Math.max(max,v);
+ }
 
- let min=Math.min(...values);
- let max=Math.max(...values);
- let span=Math.max(max-min,0.01);
-
- const first=isHistory?0:
-  Math.max(0,data[data.length-1].t-10000);
-
- const last=isHistory?
-  Math.max(
-   60000,
-   running?performance.now()-startClock:elapsed
-  ):
-  Math.max(first+10000,data[data.length-1].t);
-
- const timeSpan=Math.max(1000,last-first);
+ const span=Math.max(max-min,0.01);
+ const lastT=data[data.length-1].t;
+ const firstT=isHistory?0:Math.max(0,lastT-10000);
+ const endT=isHistory?
+  Math.max(60000,running?performance.now()-startClock:elapsed):
+  firstT+10000;
+ const timeSpan=Math.max(1000,endT-firstT);
 
  c.beginPath();
  c.strokeStyle=isHistory?"#e53935":"#1565c0";
  c.lineWidth=2;
 
- let drawn=false;
+ let first=true;
 
  for(const p of data){
-  if(p.t<first)continue;
+  if(p.t<firstT)continue;
 
   const v=isHistory?p.bpm:p.v;
-  const x=(p.t-first)/timeSpan*width;
-  const y=height-10-
-   (v-min)/span*(height-20);
+  const x=(p.t-firstT)/timeSpan*width;
+  const y=height-10-(v-min)/span*(height-20);
 
-  if(!drawn){
+  if(first){
    c.moveTo(x,y);
-   drawn=true;
+   first=false;
   }else{
    c.lineTo(x,y);
   }
@@ -568,21 +506,21 @@ function savePDF(){
   return;
  }
 
- el("created").textContent=formatDate(new Date());
+ $("created").textContent=dateText(new Date());
 
  if(running){
-  el("endTime").textContent=
-   formatDate(new Date())+" (Zwischenstand)";
+  $("endTime").textContent=
+   dateText(new Date())+" (Zwischenstand)";
  }
 
- updateDisplay();
+ updateClock();
+ updateCharts();
 
  setTimeout(()=>window.print(),300);
 }
 
 window.addEventListener("afterprint",()=>{
- if(running)
-  el("endTime").textContent="--";
+ if(running)$("endTime").textContent="--";
 });
 
 window.addEventListener("beforeunload",e=>{
@@ -591,6 +529,10 @@ window.addEventListener("beforeunload",e=>{
   e.returnValue="";
  }
 });
+
+$("startBtn").addEventListener("click",start);
+$("stopBtn").addEventListener("click",stop);
+$("pdfBtn").addEventListener("click",savePDF);
 </script>
 </body>
 </html>
